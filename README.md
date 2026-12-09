@@ -6,7 +6,7 @@
 
 Building mobile games, reusable Unity systems, and interactive experiences.
 
-[**Visit my portfolio — baranatlihan.com**](https://baranatlihan.com) · [GitHub](https://github.com/baranatlihan) · [LinkedIn](https://www.linkedin.com/in/baranatlihan/)
+[**Visit my portfolio — baranatlihan.com**](https://baranatlihan.com) · [GitHub](https://github.com/baranatlihan) · [LinkedIn](https://www.linkedin.com//in/baran-atlihan/)
 
 ![Unity](https://img.shields.io/badge/Unity-171717?style=flat-square&logo=unity&logoColor=white)
 ![React](https://img.shields.io/badge/React-171717?style=flat-square&logo=react&logoColor=61DAFB)
