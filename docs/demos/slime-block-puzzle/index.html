@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" href="data:,">
+  <title>Slime Block Puzzle</title>
+  <style>
+    html, body { width:100%; height:100%; margin:0; overflow:hidden }
+    body { background:radial-gradient(ellipse at center,#3e365e 0%,#211d37 65%,#151326 100%);
+      color:white; font:600 18px system-ui }
+    #game { position:fixed; top:0; bottom:0; left:50%; transform:translateX(-50%);
+      width:min(100%,68vh); width:min(100%,68dvh); background:#252143;
+      box-shadow:0 0 55px #100e25a6; overflow:hidden }
+    #unity-canvas { position:absolute; inset:0; width:100%; height:100%; display:block;
+      touch-action:none; outline:none; background:#252143 }
+    #loading, #recovery { position:absolute; inset:0; display:grid; place-content:center;
+      gap:1em; padding:16px; text-align:center; background:#252143 }
+    [hidden] { display:none !important }
+    progress { accent-color:#8affaf; width:min(70vw,320px) }
+    #fullscreen { position:fixed; bottom:max(12px,env(safe-area-inset-bottom));
+      right:max(12px,env(safe-area-inset-right)); color:white; background:#171338d9;
+      border:1px solid #ffffff66; border-radius:12px; width:40px; height:40px; cursor:pointer }
+    #fullscreen:hover,#fullscreen:focus-visible { background:#171338 }
+    #recovery button { padding:12px 20px; border:0; border-radius:10px;
+      color:#211d37; background:#8affaf; font:inherit; cursor:pointer }
+    @media (max-aspect-ratio: 17/25) { #fullscreen { width:32px; height:32px; bottom:4px; right:4px } }
+  </style>
+</head>
+<body>
+  <main id="game">
+    <canvas id="unity-canvas" tabindex="0" aria-label="Slime Block Puzzle"></canvas>
+    <div id="loading" role="status">Slime Block Puzzle<progress max="1" value="0"></progress></div>
+    <div id="recovery" role="status" hidden>
+      The graphics connection was interrupted.
+      <button type="button" id="reload">Reload game</button>
+    </div>
+  </main>
+  <button hidden type="button" id="fullscreen" title="Fullscreen" aria-label="Fullscreen" aria-pressed="false">
+    <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true">
+      <path d="M3 9V3H9 M15 3H21V9 M21 15V21H15 M9 21H3V15"/>
+    </svg>
+  </button>
+  <script src="Build/11f9a4f70eaeed9fc1a07877ed77befd.loader.js"></script>
+  <script>
+    const canvas = document.querySelector("#unity-canvas");
+    const game = document.querySelector("#game");
+    const loading = document.querySelector("#loading");
+    const progress = document.querySelector("progress");
+    const toggle = document.querySelector("#fullscreen");
+    const recovery = document.querySelector("#recovery");
+    let fullscreenPending = false;
+    let resizeFrame = 0;
+    let focusPending = false;
+    const captures = new Set();
+
+    function releasePointers() {
+      for (const id of captures) {
+        if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+      }
+      captures.clear();
+    }
+
+    // Layout is CSS-owned. Leave the drawing buffer and DPR to Unity so
+    // fullscreen changes cannot race an additional canvas.width write.
+    // Notify after the new non-zero CSS dimensions have settled.
+    function refreshFrame(focus = false) {
+      focusPending = focusPending || focus;
+      cancelAnimationFrame(resizeFrame);
+      resizeFrame = requestAnimationFrame(() => {
+        resizeFrame = requestAnimationFrame(() => {
+          const rect = game.getBoundingClientRect();
+          if (rect.width <= 0 || rect.height <= 0) return;
+          window.dispatchEvent(new Event("resize"));
+          if (focusPending && !document.hidden) canvas.focus({ preventScroll: true });
+          focusPending = false;
+        });
+      });
+    }
+
+    toggle.hidden = !document.fullscreenEnabled;
+    toggle.onclick = async () => {
+      if (fullscreenPending) return;
+      fullscreenPending = true;
+      releasePointers();
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch (error) {
+        console.warn("Fullscreen unavailable", error);
+        refreshFrame(true);
+      } finally {
+        fullscreenPending = false;
+      }
+    };
+    // Fullscreen belongs to the page. Unity should only see the resized
+    // portrait canvas, not switch its render target to the entire screen.
+    function onPageFullscreenChange(event) {
+      if (event.target !== document.documentElement) return;
+      event.stopImmediatePropagation();
+      const entered = !!document.fullscreenElement;
+      toggle.setAttribute("aria-pressed", String(entered));
+      toggle.setAttribute("aria-label", entered ? "Exit fullscreen" : "Fullscreen");
+      toggle.title = entered ? "Exit fullscreen" : "Fullscreen";
+      releasePointers();
+      refreshFrame(true);
+    }
+    window.addEventListener("fullscreenchange", onPageFullscreenChange, true);
+    window.addEventListener("webkitfullscreenchange", onPageFullscreenChange, true);
+    document.addEventListener("fullscreenerror", () => refreshFrame(true));
+    window.addEventListener("blur", releasePointers);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) releasePointers();
+      else refreshFrame(true);
+    });
+    if ("ResizeObserver" in window) new ResizeObserver(() => refreshFrame()).observe(game);
+    canvas.oncontextmenu = event => event.preventDefault();
+    canvas.addEventListener("pointerdown", event => {
+      canvas.focus({ preventScroll: true });
+      try {
+        canvas.setPointerCapture(event.pointerId);
+        captures.add(event.pointerId);
+      } catch (_) { }
+    });
+    for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      canvas.addEventListener(name, event => captures.delete(event.pointerId));
+    }
+    // Context loss is a separate failure mode from a normal viewport resize.
+    // Never leave a black canvas with no explanation or recovery affordance.
+    canvas.addEventListener("webglcontextlost", () => {
+      releasePointers();
+      recovery.hidden = false;
+    });
+    canvas.addEventListener("webglcontextrestored", () => {
+      recovery.hidden = true;
+      refreshFrame(true);
+    });
+    document.querySelector("#reload").onclick = () => location.reload();
+
+    createUnityInstance(canvas, {
+      dataUrl: "Build/c32c8e7fa607eb876ff4ffca0621c447.data.unityweb",
+      frameworkUrl: "Build/bc5dd094098d7d21d822f2092fe2f293.framework.js.unityweb",
+      codeUrl: "Build/330c59f302d0691c959791ba5855de46.wasm.unityweb",
+      streamingAssetsUrl: "StreamingAssets",
+      autoSyncPersistentDataPath: true,
+      companyName: "baranatlihan",
+      productName: "Slime Block Puzzle",
+      productVersion: "0.10.8",
+      devicePixelRatio: Math.min(window.devicePixelRatio, 1.5)
+    }, value => progress.value = value).then(() => {
+      loading.remove();
+      refreshFrame(true);
+    }).catch(error => {
+      loading.textContent = "Unable to load the game. Please reload the page.";
+      console.error(error);
+    });
+  </script>
+</body>
+</html>
